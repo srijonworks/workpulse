@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { AppSettings } from '../types';
-import { discoverReposApi, scanActivityApi } from '../utils/activity/client';
+import { discoverChangedFoldersApi, discoverReposApi, discoverSessionFoldersApi, scanActivityApi } from '../utils/activity/client';
 import { autoProjectsEnabled, foldersWithRealWork, unlinkedRepos, watchFolderOf } from '../utils/activity/autoProjects';
 import { noticeSignature } from '../utils/activity/pipeline';
 import { aiFromSettings, sourcesFromSettings } from '../utils/activity/settings';
@@ -41,11 +41,22 @@ export function useAutoProjects(args: {
         accepted = false;
       }
       const watch = watchFolderOf(settings);
-      if (!accepted || !watch) return;
+      if (!accepted) return;
       busy = true;
       try {
         const linked = settings.activityFolders ?? [];
-        const candidates = unlinkedRepos(await discoverReposApi(watch), linked, settings.activityIgnoredFolders);
+        // Repos in the watch folder (when set) plus the folders of today's Claude Code sessions, wherever they are.
+        // Links follow the project id, so renaming a project never makes its folder look new.
+        const sources = sourcesFromSettings(settings);
+        const today = localDateStr();
+        const skip = [...linked.map((f) => f.path), ...(settings.activityIgnoredFolders ?? [])];
+        const found = [
+          ...(watch ? await discoverReposApi(watch) : []),
+          ...(await discoverSessionFoldersApi(today, sources)),
+          // Plain file work (no AI, no commits) is only looked for inside the watch folder, and only when file activity is on.
+          ...(watch && sources.files ? await discoverChangedFoldersApi(watch, today, skip) : []),
+        ];
+        const candidates = unlinkedRepos([...new Map(found.map((p) => [p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(), p])).values()], linked, settings.activityIgnoredFolders);
         if (candidates.length === 0 || cancelled) return;
         // Only these folders are read, so nothing else is looked at.
         const scan = await scanActivityApi({

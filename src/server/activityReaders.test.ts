@@ -11,6 +11,7 @@ import {
   describeGitFailure,
   parseClaudeLines,
   readClaudeHistory,
+  discoverSessionFolders,
   readGitCommits,
   scanActivity,
   type GitRunner,
@@ -395,5 +396,35 @@ describe('scanActivity', () => {
     expect(spy.mock.calls.some((c) => String(c[0]).startsWith(claudeDir))).toBe(false);
     expect(r.status.claude).toEqual({ ok: true, count: 0, note: 'Turned off in Settings' });
     expect(r.status.git.note).toBe('Turned off in Settings');
+  });
+});
+
+describe('discoverSessionFolders', () => {
+  const claudeDirWith = (cwds: string[]): string => {
+    const claudeDir = tmp();
+    const dir = path.join(claudeDir, 'projects', 'p1');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 's1.jsonl'),
+      cwds.map((cwd, i) => line({ type: 'user', uuid: `u${i}`, sessionId: 's1', cwd, timestamp: IN, message: { content: 'hi' } })).join('\n') + '\n',
+    );
+    return claudeDir;
+  };
+
+  it('maps a session folder to its git root, wherever it is', async () => {
+    const root = process.cwd(); // this repo: has .git, is not under the temp folder
+    const claudeDir = claudeDirWith([path.join(root, 'src')]);
+    expect(await discoverSessionFolders(range, { claudeDir })).toEqual([root]);
+  });
+
+  it('never makes projects of the home folder or the temp folder', async () => {
+    const claudeDir = claudeDirWith([os.homedir(), os.tmpdir(), tmp()]);
+    expect(await discoverSessionFolders(range, { claudeDir })).toEqual([]);
+  });
+
+  it('ignores sessions outside the day', async () => {
+    const claudeDir = claudeDirWith([process.cwd()]);
+    const other = localDayToUtcRange('2026-11-01');
+    expect(await discoverSessionFolders(other, { claudeDir })).toEqual([]);
   });
 });

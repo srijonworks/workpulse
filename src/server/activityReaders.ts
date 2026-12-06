@@ -209,6 +209,73 @@ export async function readClaudeHistory(
   };
 }
 
+/**
+ * The project folders of this day's Claude Code sessions, wherever they are: each session folder becomes its
+ * git root (walking up) or itself. Home, drive roots and the temp folder are never projects. Used to make projects
+ * for work in folders nobody linked.
+ */
+export async function claudeSessionCwds(range: Range, opts: { claudeDir?: string } = {}): Promise<Set<string>> {
+  const projectsDir = path.join(opts.claudeDir ?? path.join(os.homedir(), '.claude'), 'projects');
+  const startMs = Date.parse(range.startIso);
+  const cwds = new Set<string>();
+  try {
+    for (const entry of await fsp.readdir(projectsDir, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = path.join(projectsDir, entry.name);
+      for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
+        if (!name.endsWith('.jsonl')) continue;
+        const file = path.join(dir, name);
+        try {
+          if ((await fsp.stat(file)).mtimeMs < startMs) continue;
+          const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+          for await (const raw of rl) {
+            if (!raw.includes('"cwd"')) continue;
+            try {
+              const o = JSON.parse(raw);
+              if (o?.type === 'user' && !o.isSidechain && typeof o.cwd === 'string' && typeof o.timestamp === 'string' && inRange(o.timestamp, range)) cwds.add(o.cwd);
+            } catch {
+              // not a JSON line
+            }
+          }
+        } catch {
+          // unreadable session file: skip
+        }
+      }
+    }
+  } catch {
+    return new Set();
+  }
+  return cwds;
+}
+
+/** Session folders to project folders: the git root (walking up) or the folder itself; never home, drive roots or temp. */
+export async function projectRoots(cwds: Iterable<string>): Promise<string[]> {
+  const home = norm(os.homedir());
+  const tmp = norm(os.tmpdir());
+  const roots = new Map<string, string>();
+  for (const cwd of cwds) {
+    if (!path.isAbsolute(cwd) || (await folderState(cwd)) !== 'dir') continue;
+    let root = cwd;
+    for (let d = cwd, i = 0; i < 8; i++) {
+      if (await hasGit(d)) {
+        root = d;
+        break;
+      }
+      const up = path.dirname(d);
+      if (up === d) break;
+      d = up;
+    }
+    const k = norm(root);
+    if (k === home || k === tmp || k.startsWith(`${tmp}/`) || /^[a-z]:$/.test(k) || k === '' || k === '/') continue;
+    roots.set(k, root);
+  }
+  return [...roots.values()].slice(0, 100);
+}
+
+export async function discoverSessionFolders(range: Range, opts: { claudeDir?: string } = {}): Promise<string[]> {
+  return projectRoots(await claudeSessionCwds(range, opts));
+}
+
 // --- git ---------------------------------------------------------------------------------------
 
 const hasGit = (dir: string): Promise<boolean> => exists(path.join(dir, '.git'));

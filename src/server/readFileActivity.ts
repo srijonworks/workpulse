@@ -37,6 +37,67 @@ export function isNoiseFile(name: string): boolean {
   return SKIP_FILES.has(lower) || SKIP_EXT.has(path.extname(lower));
 }
 
+const MIN_FILES_FOR_PROJECT = 3;
+
+/**
+ * The folders directly inside `watch` where at least 3 different files changed in the range, for automatic projects
+ * (work with no AI session and no commit). Names and times only; bounded like `readFileActivity`. Folders in
+ * `skip` (linked or ignored) are not looked at.
+ */
+export async function discoverChangedFolders(
+  watch: string,
+  range: Range,
+  skip: string[] = [],
+  opts: { now?: () => number } = {},
+): Promise<string[]> {
+  const now = opts.now ?? Date.now;
+  const startMs = Date.parse(range.startIso);
+  const endMs = Date.parse(range.endIso);
+  const deadline = now() + MAX_MS * 2;
+  let children: fs.Dirent[];
+  try {
+    children = await fsp.readdir(watch, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const found: string[] = [];
+  for (const child of children) {
+    if (now() > deadline) break;
+    const lower = child.name.toLowerCase();
+    if (!child.isDirectory() || child.name.startsWith('.') || SKIP_DIRS.has(lower)) continue;
+    const root = path.join(watch, child.name);
+    if (skip.some((s) => deepestFolder(root, [s]))) continue;
+    const names = new Set<string>();
+    let seen = 0;
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      if (names.size >= MIN_FILES_FOR_PROJECT || seen > MAX_ENTRIES || now() > deadline) return;
+      let entries: fs.Dirent[];
+      try {
+        entries = await fsp.readdir(dir, { withFileTypes: true });
+      } catch {
+        return;
+      }
+      for (const e of entries) {
+        if (++seen > MAX_ENTRIES || names.size >= MIN_FILES_FOR_PROJECT) return;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) {
+          if (depth < MAX_DEPTH && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name.toLowerCase())) await walk(full, depth + 1);
+        } else if (e.isFile() && !isNoiseFile(e.name)) {
+          try {
+            const ms = (await fsp.stat(full)).mtimeMs;
+            if (ms >= startMs && ms < endMs) names.add(full.toLowerCase());
+          } catch {
+            // vanished file: skip
+          }
+        }
+      }
+    };
+    await walk(root, 0);
+    if (names.size >= MIN_FILES_FOR_PROJECT) found.push(root);
+  }
+  return found.slice(0, 100);
+}
+
 export async function readFileActivity(
   folders: string[],
   range: Range,

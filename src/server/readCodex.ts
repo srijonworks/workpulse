@@ -76,6 +76,44 @@ const dayDir = (root: string, ms: number): string => {
   return path.join(root, String(d.getUTCFullYear()), pad(d.getUTCMonth() + 1), pad(d.getUTCDate()));
 };
 
+/** The folders of this day's Codex sessions (from each file's first lines), for automatic projects. */
+export async function codexSessionCwds(range: Range, opts: { codexDir?: string } = {}): Promise<Set<string>> {
+  const root = path.join(opts.codexDir ?? path.join(os.homedir(), '.codex'), 'sessions');
+  const startMs = Date.parse(range.startIso);
+  const endMs = Date.parse(range.endIso);
+  const dirs = new Set<string>();
+  for (let t = startMs - DAY_MS; t <= endMs; t += DAY_MS) dirs.add(dayDir(root, t));
+  dirs.add(dayDir(root, endMs));
+  const cwds = new Set<string>();
+  for (const dir of dirs) {
+    for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
+      if (!name.endsWith('.jsonl')) continue;
+      const file = path.join(dir, name);
+      try {
+        if ((await fsp.stat(file)).mtimeMs < startMs) continue;
+        const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
+        let n = 0;
+        for await (const raw of rl) {
+          if (++n > 30) break;
+          try {
+            const o = JSON.parse(raw);
+            if ((o?.type === 'session_meta' || o?.type === 'turn_context') && typeof o.payload?.cwd === 'string') {
+              cwds.add(o.payload.cwd);
+              break;
+            }
+          } catch {
+            // not a JSON line
+          }
+        }
+        rl.close();
+      } catch {
+        // unreadable session file: skip
+      }
+    }
+  }
+  return cwds;
+}
+
 /** Reads this day's Codex prompts for the listed folders from `<codexDir>/sessions`. */
 export async function readCodexHistory(
   folders: string[],

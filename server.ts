@@ -19,6 +19,9 @@ import { createFileLog } from './src/shell/fileLog';
 import { CLAUDE_MODEL_LABEL, claudeWriterGuard, eodViaClaude, standupViaClaude, writerFromRequest } from './src/server/aiWriter';
 import { createFolderPicker, isAllowedPickOrigin } from './src/server/folderPicker';
 import { findRepos, scanActivity } from './src/server/activityReaders';
+import { discoverFolders } from './src/server/discoverFolders';
+import { discoverChangedFolders } from './src/server/readFileActivity';
+import { localDayToUtcRange } from './src/utils/activity/time';
 import { ACTIVITY_SOURCE_IDS } from './src/utils/activity/registry';
 import { ACTIVITY_TASKS_SCHEMA, buildActivityPrompt, parseAiTasks } from './src/utils/activity/aiTasks';
 import { runClaudeJson } from './src/server/claudeCli';
@@ -297,6 +300,30 @@ async function startServer() {
     if (typeof p !== 'string' || !path.isAbsolute(p)) return res.status(400).json({ error: 'Enter the full folder path.' });
     try {
       return res.json({ repos: (await findRepos([p])).slice(0, 100) });
+    } catch (err) {
+      return res.status(500).json({ error: describeRouteError(err) });
+    }
+  });
+
+  app.post('/api/activity/discover-changed', activityGuard(HOST, PORT), async (req, res) => {
+    const { path: p, date, skip } = req.body ?? {};
+    if (typeof p !== 'string' || !path.isAbsolute(p)) return res.status(400).json({ error: 'Enter the full folder path.' });
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'The date was missing.' });
+    try {
+      const { startIso, endIso } = localDayToUtcRange(date);
+      const skipList = Array.isArray(skip) ? skip.filter((s: unknown): s is string => typeof s === 'string').slice(0, 500) : [];
+      return res.json({ folders: await discoverChangedFolders(p, { startIso, endIso }, skipList) });
+    } catch (err) {
+      return res.status(500).json({ error: describeRouteError(err) });
+    }
+  });
+
+  app.post('/api/activity/discover-sessions', activityGuard(HOST, PORT), async (req, res) => {
+    const date = req.body?.date;
+    if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'The date was missing.' });
+    try {
+      const { startIso, endIso } = localDayToUtcRange(date);
+      return res.json({ folders: await discoverFolders({ startIso, endIso }, { claude: req.body?.sources?.claude, codex: req.body?.sources?.codex === true, opencode: req.body?.sources?.opencode === true }) });
     } catch (err) {
       return res.status(500).json({ error: describeRouteError(err) });
     }

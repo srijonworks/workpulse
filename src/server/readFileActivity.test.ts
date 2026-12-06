@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isNoiseFile, readFileActivity } from './readFileActivity';
+import { discoverChangedFolders, isNoiseFile, readFileActivity } from './readFileActivity';
 
 let root: string;
 const DAY = { startIso: '2026-11-17T00:00:00.000Z', endIso: '2026-11-18T00:00:00.000Z' };
@@ -96,5 +96,32 @@ describe('readFileActivity', () => {
     const r = await readFileActivity([path.join(root, 'missing')], DAY);
     expect(r.items).toEqual([]);
     expect(r.status.note).toContain('missing');
+  });
+});
+
+describe('discoverChangedFolders', () => {
+  it('lists child folders with 3+ different files changed in the day', async () => {
+    put('busy/a.docx');
+    put('busy/sub/b.xlsx');
+    put('busy/c.pdf');
+    put('quiet/a.docx');
+    put('quiet/b.docx');
+    put('old/a.docx', '2026-11-16T05:00:00.000Z');
+    put('old/b.docx', '2026-11-16T05:00:00.000Z');
+    put('old/c.docx', '2026-11-16T05:00:00.000Z');
+    put('noise/a.tmp');
+    put('noise/b.log');
+    put('noise/c.lock');
+    put('node_modules/a.js');
+    put('node_modules/b.js');
+    put('node_modules/c.js');
+    expect(await discoverChangedFolders(root, DAY)).toEqual([path.join(root, 'busy')]);
+  });
+
+  it('skips folders in the skip list', async () => {
+    put('busy/a.docx');
+    put('busy/b.docx');
+    put('busy/c.docx');
+    expect(await discoverChangedFolders(root, DAY, [path.join(root, 'busy')])).toEqual([]);
   });
 });

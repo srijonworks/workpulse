@@ -34,6 +34,42 @@ const parseJson = (s: unknown): any => {
   }
 };
 
+/** The folders of OpenCode sessions with a message this day, for automatic projects. */
+export async function openCodeSessionCwds(range: Range, opts: { dbPath?: string } = {}): Promise<Set<string>> {
+  const dbPath = opts.dbPath ?? path.join(os.homedir(), '.local', 'share', 'opencode', 'opencode.db');
+  const out = new Set<string>();
+  if (!fs.existsSync(dbPath)) return out;
+  let db: any;
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    db = new DatabaseSync(dbPath, { readOnly: true });
+  } catch {
+    return out;
+  }
+  const startMs = Date.parse(range.startIso);
+  const endMs = Date.parse(range.endIso);
+  const queries = [
+    'SELECT DISTINCT s.directory AS dir FROM session_message m JOIN session_v2 s ON s.id = m.session_id WHERE m.time_created >= ? AND m.time_created < ?',
+    'SELECT DISTINCT s.directory AS dir FROM message m JOIN session s ON s.id = m.session_id WHERE m.time_created >= ? AND m.time_created < ?',
+  ];
+  try {
+    for (const q of queries) {
+      try {
+        for (const r of db.prepare(q).all(startMs, endMs) as Row[]) if (typeof r.dir === 'string') out.add(r.dir);
+      } catch {
+        // that table generation is not here
+      }
+    }
+  } finally {
+    try {
+      db.close();
+    } catch {
+      // best effort
+    }
+  }
+  return out;
+}
+
 export async function readOpenCodeHistory(
   folders: string[],
   range: Range,
