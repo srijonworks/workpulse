@@ -408,7 +408,6 @@ function dayEmailMail_(target, text) {
   if (target.kind === 'day') {
     return composeEmail_(false, new Date(), getMeta_(), { date: target.from, standup: text, when: 'clockout', sheetUrl: sheetUrl });
   }
-  var subject = 'WorkPulse week standup · ' + dayText_(target.from, 'd MMM') + ' to ' + dayText_(target.to, 'd MMM');
   // A week reads "this week", not "today" (the day email keeps "today").
   text = String(text).replace(/completed today/gi, 'completed this week');
   var meta = getMeta_();
@@ -429,10 +428,13 @@ function dayEmailMail_(target, text) {
   for (var a = 0; a < all.length; a++) if (!all[a].fromTask) logs.push(all[a]);
   var logMinutes = 0;
   for (var l = 0; l < logs.length; l++) logMinutes += num_(logs[l].minutes);
-  var html = weekEmailHtml_(weekModel_(target, clocked, num_(meta.workdayHours) > 0 ? num_(meta.workdayHours) : DEFAULT_WORKDAY_HOURS, {
+  var wm = weekModel_(target, clocked, num_(meta.workdayHours) > 0 ? num_(meta.workdayHours) : DEFAULT_WORKDAY_HOURS, {
     dataLine: pushed ? 'Data from your PC as of ' + Utilities.formatDate(pushed, tz, 'EEE d MMM') + ' at ' + clockTime_(pushed, tz) + '.' : 'No data from your PC yet.',
     dataOk: !!pushed, standup: text, groups: logGroups_(logs, projectList_()), projectColors: projectColors_(projectList_()), logMinutes: logMinutes, footer: 'Sent by your WorkPulse script.', sheetUrl: sheetUrl
-  }));
+  });
+  var html = weekEmailHtml_(wm);
+  // The notification shade shows about 40 characters of the subject: the kind, the dates and the hours come first (the sender is already WorkPulse).
+  var subject = 'Weekly standup \u00b7 ' + dayText_(target.from, 'd MMM') + ' to ' + dayText_(target.to, 'd MMM') + ' \u00b7 ' + fmtHM_(wm.worked);
   return { subject: subject, html: html, text: standupPlain_(text) + (sheetUrl ? '\n\nYour WorkPulse Sheet: ' + sheetUrl : '') };
 }
 
@@ -970,8 +972,8 @@ function buildEveningEmail(data) {
   var dayShort = dayText_(date, 'EEE d MMM');
   var dayLong = dayText_(date, 'EEEE d MMMM');
   var subject = noData
-    ? 'WorkPulse \u00b7 ' + dayShort + ' \u00b7 no data yet'
-    : 'WorkPulse \u00b7 ' + dayShort + ' \u00b7 ' + fmtHM_(worked) + ' worked \u00b7 ' + logs.length + (logs.length === 1 ? ' log' : ' logs');
+    ? dayShort + ' \u00b7 no data yet'
+    : dayShort + ' \u00b7 ' + fmtHM_(worked) + ' worked \u00b7 ' + logs.length + (logs.length === 1 ? ' log' : ' logs');
 
   var footer = data.when === 'clockout'
     ? 'Sent by your WorkPulse script when your day closed' + (now ? ', at ' + clockTime_(now, tz) : '') + ' (' + tz +
@@ -1153,12 +1155,39 @@ var EM_HEAD_STYLE = 'body{margin:0}a{color:#0f3d2e}a:hover{color:#2a5546}' +
   '@media (max-width:480px){.wrap{padding:12px 8px 24px!important}.hero{padding:24px 20px!important}.hn{font-size:48px!important}' +
   '.card{padding:18px 16px!important}.sn{font-size:24px!important}.sc{padding-left:12px!important}}';
 
+// The first standup points as one line for the inbox preview and the phone's notification shade: "project: point · project: point".
+// '' when the text has no points. Pure.
+function standupPreview_(text) {
+  var doc = standupDoc_(text);
+  var out = [];
+  function bare(s) {
+    return plain_(String(s).replace(/\*\*?([^*\n]+?)\*\*?/g, '$1'));
+  }
+  for (var s = 0; s < doc.length && out.length < 3; s++) {
+    for (var i = 0; i < doc[s].items.length && out.length < 3; i++) {
+      var it = doc[s].items[i];
+      if (it.kind === 'project') out.push(plain_(it.label) + ': ' + bare(it.points[0] ? it.points[0].text : ''));
+      else if (it.kind === 'point') out.push(bare(it.point.text));
+    }
+  }
+  var line = out.join(' \u00b7 ');
+  return line.length > 140 ? line.slice(0, 139) + '\u2026' : line;
+}
+
+// Invisible filler after the preview so a mail app does not continue the preview line with the header text.
+function preheaderPad_(preheader) {
+  var n = Math.max(0, 110 - String(preheader).length);
+  var pad = '';
+  for (var i = 0; i < n; i++) pad += '&zwnj;&nbsp;';
+  return pad;
+}
+
 // The page and the card; rows is the HTML of the card's table rows. preheader is the inbox preview line (hidden).
 function emailShell_(rows, preheader) {
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
     '<title>WorkPulse</title><style>' + EM_HEAD_STYLE + '</style></head>' +
     '<body style="margin:0;background:' + EM_TINT + '">' +
-    (preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent">' + esc_(preheader) + '</div>' : '') +
+    (preheader ? '<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;font-size:1px;line-height:1px">' + esc_(preheader) + preheaderPad_(preheader) + '</div>' : '') +
     '<div class="wrap" style="width:100%;max-width:700px;box-sizing:border-box;margin:0 auto;background:' + EM_TINT + ';padding:28px 30px 36px;' +
     'font-family:' + EM_FONT + ';color:' + EM_INK + '">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="width:100%;background:#ffffff;border:1px solid #e3ddcd;border-radius:14px;overflow:hidden">' +
@@ -1558,6 +1587,8 @@ function emailHtml_(m) {
     }
   }
 
+  if (m.standup) preview = standupPreview_(m.standup) || preview;
+
   var top = 34;
   if (m.standup) {
     h.push(sectionHead_('Standup', '', top, false));
@@ -1604,7 +1635,7 @@ function emailHtml_(m) {
 function weekEmailHtml_(w) {
   var h = [];
   var over = w.worked - w.target;
-  h.push(headerRow_('Week standup &middot; ' + esc_(w.range), esc_(fmtHM_(w.worked)),
+  h.push(headerRow_('Weekly standup &middot; ' + esc_(w.range), esc_(fmtHM_(w.worked)),
     over > 0 ? 'worked, ' + esc_(fmtHM_(over)) + ' over ' + esc_(fmtHM_(w.target)) : 'worked of ' + esc_(fmtHM_(w.target)),
     w.target > 0 ? (w.worked / w.target) * 100 : 0, null,
     w.dayCount + (w.dayCount === 1 ? ' day at work' : ' days at work') + (w.openCount ? ', ' + w.openCount + ' without a clock-out' : '')));
@@ -1630,7 +1661,7 @@ function weekEmailHtml_(w) {
     h.push(sectionBody_(splitBar_(w.groups)));
   }
   h.push(footerRow_(w.footer, w.sheetUrl, w.dataLine, w.dataOk, 36));
-  return emailShell_(h.join(''), fmtHM_(w.worked) + ' worked over ' + w.dayCount + (w.dayCount === 1 ? ' day' : ' days'));
+  return emailShell_(h.join(''), (w.standup && standupPreview_(w.standup)) || fmtHM_(w.worked) + ' worked over ' + w.dayCount + (w.dayCount === 1 ? ' day' : ' days'));
 }
 
 // ---- Plain text ----

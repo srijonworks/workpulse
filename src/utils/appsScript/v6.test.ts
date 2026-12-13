@@ -162,7 +162,7 @@ describe('script v6: standup emails', () => {
     expect(h.mails).toHaveLength(1);
     expect(h.call('sendDayEmail', { token, kind: 'week', from: '2026-11-09', to: '2026-11-15' }).state).toBe('sent');
     expect(h.mails).toHaveLength(2);
-    expect(h.mails[1].subject).toContain('week');
+    expect(h.mails[1].subject).toContain('Weekly standup');
   });
 
   it('draws the standup marks as HTML and groups bullets by project', () => {

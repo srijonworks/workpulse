@@ -204,11 +204,13 @@ describe('script v8: the Sheet sends closed days itself', () => {
     }, [log('mon', '2026-11-16'), log('thu', '2026-11-19')]);
     h.setNow(new Date('2026-11-19T10:30:00Z'));
     h.run('sendEveningEmail');
-    const week = h.mails.find((m) => m.subject.includes('week standup'));
+    const week = h.mails.find((m) => m.subject.includes('Weekly standup'));
     expect(h.mails).toHaveLength(2);
     expect(week?.subject).toContain('13 Nov to 19 Nov');
     expect(week?.htmlBody).toContain('What I completed this week</div>');
     expect(week?.htmlBody).toContain('Work mon');
+    // The hidden preview line carries the first standup points, padded so the header text does not follow it in the inbox.
+    expect(week?.htmlBody).toMatch(/color:transparent[^>]*>[^<]*Work mon[^<]*&zwnj;&nbsp;/);
     h.run('sendEveningEmail');
     expect(h.mails).toHaveLength(2);
   });

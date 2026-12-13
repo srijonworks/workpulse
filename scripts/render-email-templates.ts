@@ -107,8 +107,8 @@ thu.h.call('saveHistory', {
   ],
 });
 thu.h.run('sendEveningEmail');
-const dayMail = thu.h.mails.find((m) => m.subject.includes('Thu 19 Nov') && !m.subject.includes('week'))!;
-const weekMail = thu.h.mails.find((m) => m.subject.includes('week'))!;
+const dayMail = thu.h.mails.find((m) => m.subject.includes('Thu 19 Nov') && !m.subject.includes('Weekly'))!;
+const weekMail = thu.h.mails.find((m) => m.subject.includes('Weekly'))!;
 
 // ---- Sunday 22 November, 18:00: the fixed-time evening email while still clocked in ----
 

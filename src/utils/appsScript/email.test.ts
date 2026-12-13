@@ -95,7 +95,7 @@ describe('evening email: content', () => {
     const { h } = evening();
     expect(h.run('sendEveningEmail')).toEqual({ sent: true });
     expect(h.mails).toHaveLength(1);
-    expect(h.mails[0].subject).toBe('WorkPulse · Tue 10 Nov · 8:04 worked · 5 logs');
+    expect(h.mails[0].subject).toBe('Tue 10 Nov · 8:04 worked · 5 logs');
   });
 
   it('shows the header, the data line, projects with minutes, done tasks, open tasks and the footer', () => {
@@ -194,7 +194,7 @@ describe('evening email: content', () => {
     const none = evening({ workdays: {} });
     none.h.run('sendEveningEmail');
     expect(none.h.mails[0].htmlBody).toContain('not clocked in');
-    expect(none.h.mails[0].subject).toBe('WorkPulse · Tue 10 Nov · 8:04 worked · 5 logs');
+    expect(none.h.mails[0].subject).toBe('Tue 10 Nov · 8:04 worked · 5 logs');
   });
 
   it('does not count time after the last data from the PC while still clocked in', () => {
@@ -208,7 +208,7 @@ describe('evening email: content', () => {
   it('uses the logged time when still clocked in and the PC sent nothing today', () => {
     const { h } = evening({ workdays: { '2026-11-10': { clockIn: at(10, 9, 48).toISOString() } } }, true, at(9, 17, 0));
     h.run('sendEveningEmail');
-    expect(h.mails[0].subject).toBe('WorkPulse \u00b7 Tue 10 Nov \u00b7 8:04 worked \u00b7 5 logs');
+    expect(h.mails[0].subject).toBe('Tue 10 Nov \u00b7 8:04 worked \u00b7 5 logs');
     expect(h.mails[0].htmlBody).toContain('No data from your PC today.');
   });
 
@@ -292,7 +292,7 @@ describe('evening email: when it is sent', () => {
     h.run('sendEveningEmail');
     h.run('sendEveningEmail');
     expect(h.mails).toHaveLength(2);
-    expect(h.mails[1].subject).toBe('WorkPulse · Wed 11 Nov · 0:15 worked · 1 log');
+    expect(h.mails[1].subject).toBe('Wed 11 Nov · 0:15 worked · 1 log');
     expect(h.props.lastEmailDate).toBe('2026-11-11');
   });
 
@@ -316,7 +316,7 @@ describe('evening email: when it is sent', () => {
     h.setNow(zonedTime(DHAKA, 2026, 11, 11, 2, 0));
     h.run('sendEveningEmail');
     expect(h.mails).toHaveLength(1);
-    expect(h.mails[0].subject).toBe('WorkPulse \u00b7 Wed 11 Nov \u00b7 0:45 worked \u00b7 1 log');
+    expect(h.mails[0].subject).toBe('Wed 11 Nov \u00b7 0:45 worked \u00b7 1 log');
     expect(h.props.lastEmailDate).toBe('2026-11-11');
   });
 
@@ -435,7 +435,7 @@ describe('evening email: setEmail and sendTestEmail', () => {
     expect(h.call('sendTestEmail', { token })).toEqual({ status: 'ok', sent: true, to: 'owner@gmail.com' });
     expect(h.mails).toHaveLength(1);
     expect(h.mails[0].to).toBe('owner@gmail.com');
-    expect(h.mails[0].subject).toBe('WorkPulse · Tue 10 Nov · no data yet');
+    expect(h.mails[0].subject).toBe('Tue 10 Nov · no data yet');
     expect(h.mails[0].htmlBody).toContain('No data yet');
     expect(h.mails[0].htmlBody).toContain('This is a test email.');
     expect(h.mails[0].body).toContain('No data yet');
