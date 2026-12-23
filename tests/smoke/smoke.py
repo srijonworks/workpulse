@@ -804,7 +804,8 @@ def office_clock_came_in_at(s):
     earlier = max(0, now_min - 30)
     stamp = hm(earlier).zfill(5)
     field.fill(stamp)
-    btn(dlg, SEL["came_in_at"]).click()
+    # the main button must use the typed time too, not the current time
+    btn(dlg, f"Clock in at {stamp}", exact=True).click()
     expect(dlg).to_have_count(0)
     s.skip_plan()
     rec = s.ls("workpulse_workdays")[s.today()]

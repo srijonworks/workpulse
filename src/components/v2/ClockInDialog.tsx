@@ -25,6 +25,8 @@ const ClockInPanel: React.FC<Omit<ClockInDialogProps, 'isOpen'>> = ({ onClose, o
   const errorId = `${id}-error`;
   const [time, setTime] = useState(() => (suggestedAt ? localTimeStr(new Date(suggestedAt)) : localTimeStr()));
   const [error, setError] = useState('');
+  // Once the time is changed, the main button uses it too, not the current time.
+  const [edited, setEdited] = useState(false);
 
   // A time later than now means yesterday (clocking in after midnight for a late start).
   const chosen = chosenClockIn(time, Date.now());
@@ -71,10 +73,13 @@ const ClockInPanel: React.FC<Omit<ClockInDialogProps, 'isOpen'>> = ({ onClose, o
       <button
         type="button"
         data-autofocus
-        onClick={() => onConfirm(suggestedAt && chosen ? chosen.atIso : new Date().toISOString())}
+        onClick={() => {
+          if (edited) confirmChosen();
+          else onConfirm(suggestedAt && chosen ? chosen.atIso : new Date().toISOString());
+        }}
         className="mt-5 w-full h-11 rounded-[var(--radius-btn)] bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--on-accent)] text-[length:var(--fs-body)] font-bold cursor-pointer transition-colors"
       >
-        Clock in
+        Clock in{edited && chosen ? ` ${chosen.yesterday ? 'yesterday ' : ''}at ${time}` : ''}
       </button>
 
       <div className="mt-5 pt-5 border-t border-[var(--border-app)]">
@@ -88,6 +93,7 @@ const ClockInPanel: React.FC<Omit<ClockInDialogProps, 'isOpen'>> = ({ onClose, o
             value={time}
             onChange={(e) => {
               setTime(e.target.value);
+              setEdited(true);
               setError('');
             }}
             onKeyDown={(e) => {
